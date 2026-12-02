@@ -1,0 +1,80 @@
+name: Daily dice experiments
+on:
+  schedule:
+    - cron: '57 8 * * *'
+      timezone: Asia/Jerusalem
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-dice-experiments
+  cancel-in-progress: false
+
+jobs:
+  experiment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Run and record dice experiments
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import time
+          from datetime import datetime
+          from pathlib import Path
+          from random import SystemRandom
+          from zoneinfo import ZoneInfo
+
+          from lab import roll_dice
+
+          random = SystemRandom()
+          local = ZoneInfo('Asia/Jerusalem')
+          now = datetime.now(local)
+          dry_run = os.environ['GITHUB_EVENT_NAME'] != 'schedule'
+          deadline = now.replace(hour=11, minute=0, second=0, microsecond=0)
+          if not dry_run:
+              first = now.replace(hour=9, minute=0, second=0, microsecond=0)
+              earliest = max(first.timestamp(), now.timestamp())
+              latest = deadline.timestamp() - 30
+              if earliest > latest:
+                  raise SystemExit('Scheduler arrived too late for the daily window')
+              time.sleep(max(0, random.uniform(earliest, latest) - time.time()))
+
+          def git(*args):
+              subprocess.run(['git', *args], check=True)
+
+          day = now.date().isoformat()
+          folder = Path('experiments') / day
+          if folder.exists():
+              print(f'Experiments already recorded for {day}')
+              raise SystemExit(0)
+
+          if not dry_run:
+              git('config', 'user.name', 'github-actions[bot]')
+              git('config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com')
+
+          for index in range(1, random.randint(1, 5) + 1):
+              seed = random.randrange(2**32)
+              counts = roll_dice(seed)
+              assert sum(counts.values()) == 600 and set(counts) == set(range(1, 7))
+              result = json.dumps({'seed': seed, 'rolls': 600, 'counts': counts}, indent=2)
+              if dry_run:
+                  print(result)
+                  continue
+              folder.mkdir(parents=True, exist_ok=True)
+              path = folder / f'{index}.json'
+              path.write_text(result + '\n', encoding='utf-8')
+              git('add', str(path))
+              git('commit', '-m', f'Record automated dice experiment {day} #{index}')
+
+          if not dry_run:
+              if datetime.now(local) >= deadline:
+                  raise SystemExit('Daily window closed before publishing')
+              git('push', 'origin', 'HEAD:main')
+          PY
