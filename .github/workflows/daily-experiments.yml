@@ -1,8 +1,9 @@
 name: Daily dice experiments
 on:
   schedule:
-    - cron: '57 8 * * *'
-      timezone: Asia/Jerusalem
+    # UTC triggers cover both Israel standard time and daylight saving time.
+    - cron: '47 5,6 * * *'
+    - cron: '17 6,7 * * *'
   workflow_dispatch:
 
 permissions:
@@ -15,7 +16,7 @@ concurrency:
 jobs:
   experiment:
     runs-on: ubuntu-latest
-    timeout-minutes: 130
+    timeout-minutes: 150
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
@@ -38,7 +39,16 @@ jobs:
           now = datetime.now(local)
           dry_run = os.environ['GITHUB_EVENT_NAME'] != 'schedule'
           deadline = now.replace(hour=11, minute=0, second=0, microsecond=0)
+          day = now.date().isoformat()
+          folder = Path('experiments') / day
+          if folder.exists():
+              print(f'Experiments already recorded for {day}')
+              raise SystemExit(0)
+
           if not dry_run:
+              if (now.hour, now.minute) < (8, 40):
+                  print('Waiting for the next scheduled trigger in Israel time')
+                  raise SystemExit(0)
               first = now.replace(hour=9, minute=0, second=0, microsecond=0)
               earliest = max(first.timestamp(), now.timestamp())
               latest = deadline.timestamp() - 30
@@ -48,12 +58,6 @@ jobs:
 
           def git(*args):
               subprocess.run(['git', *args], check=True)
-
-          day = now.date().isoformat()
-          folder = Path('experiments') / day
-          if folder.exists():
-              print(f'Experiments already recorded for {day}')
-              raise SystemExit(0)
 
           if not dry_run:
               git('config', 'user.name', 'github-actions[bot]')
