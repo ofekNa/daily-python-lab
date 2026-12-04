@@ -2,6 +2,7 @@ name: Daily dice experiments
 on:
   schedule:
     # UTC triggers cover both Israel standard time and daylight saving time.
+    - cron: '43 4 * * *'
     - cron: '47 5,6 * * *'
     - cron: '17 6,7 * * *'
   workflow_dispatch:
@@ -16,7 +17,7 @@ concurrency:
 jobs:
   experiment:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 270
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
@@ -46,14 +47,14 @@ jobs:
               raise SystemExit(0)
 
           if not dry_run:
-              if (now.hour, now.minute) < (8, 40):
+              if now.hour < 6:
                   print('Waiting for the next scheduled trigger in Israel time')
                   raise SystemExit(0)
               first = now.replace(hour=9, minute=0, second=0, microsecond=0)
               earliest = max(first.timestamp(), now.timestamp())
               latest = deadline.timestamp() - 30
               if earliest > latest:
-                  raise SystemExit('Scheduler arrived too late for the daily window')
+                  raise SystemExit(f'Scheduler started at {now:%H:%M:%S %Z}, after the daily publication window')
               time.sleep(max(0, random.uniform(earliest, latest) - time.time()))
 
           def git(*args):
